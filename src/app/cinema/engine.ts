@@ -46,13 +46,10 @@ export interface CinemaApi {
   dispose(): void;
 }
 
-export type CharacterId = 'walker' | 'ranger' | 'robot' | 'fox';
-/** Who can do the walking: the model, how tall they stand, and which way the model faces. */
+export type CharacterId = 'walker';
+/** Who does the walking: the model, how tall they stand, and which way the model faces. */
 export const CHARACTERS: Record<CharacterId, { label: string; src: string; height: number; turn: number }> = {
   walker: { label: 'Walker', src: '/models/walker-rig.glb', height: 1.8, turn: 0 },
-  ranger: { label: 'Ranger', src: '/models/ranger.glb', height: 1.85, turn: Math.PI },
-  robot: { label: 'Robot', src: '/models/robot.glb', height: 1.7, turn: 0 },
-  fox: { label: 'Fox', src: '/models/fox.glb', height: 0.85, turn: 0 },
 };
 
 interface Options {
@@ -302,10 +299,11 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
         mesh.castShadow = true;
         mesh.frustumCulled = false;
         if (id === 'walker') {
-          // A pale figure with international-orange joints, easy to pick out against the street.
+          // One quiet matte material, like the figures in an architect's model. The ring of
+          // light at their feet is what picks them out, so the figure itself can stay plain.
           const material = (mesh.material as THREE.MeshStandardMaterial).clone();
-          material.color.set(/Joints/i.test(material.name) ? 0xe2542f : 0xd8d2c6);
-          material.roughness = 0.6;
+          material.color.set(/Joints/i.test(material.name) ? 0x2b2d33 : 0x3a3d44);
+          material.roughness = 0.85;
           material.metalness = 0;
           mesh.material = material;
         }

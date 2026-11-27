@@ -12,6 +12,7 @@ export async function POST(req: Request) {
     when?: unknown;
     hills?: unknown;
     noStairs?: unknown;
+    marks?: unknown;
   } | null;
   const start = body?.start;
   if (!Array.isArray(start) || start.length !== 2 || !start.every((n) => typeof n === 'number' && Number.isFinite(n)))
@@ -27,6 +28,11 @@ export async function POST(req: Request) {
     weights[d] = Number.isFinite(v) ? Math.max(0, Math.min(3, v)) : 1;
   }
 
+  const marks: Record<string, 'more' | 'less' | 'never'> = {};
+  if (body?.marks && typeof body.marks === 'object')
+    for (const [id, m] of Object.entries(body.marks as Record<string, unknown>).slice(0, 5000))
+      if (m === 'more' || m === 'less' || m === 'never') marks[id] = m;
+
   const [w, community, weather] = await Promise.all([world(), loadCommunity(), fetchWeather(start as LngLat, when)]);
   const ctx = buildContext(start as LngLat, when, weather);
   const route = designWalk({
@@ -38,6 +44,7 @@ export async function POST(req: Request) {
     weights,
     ctx,
     hills: body?.hills === 'avoid' || body?.hills === 'seek' ? body.hills : 'ok',
+    marks,
     noStairs: body?.noStairs === true,
   });
   if (!route) return bad('No loop of that length fits from there. Try a longer walk or a start nearer the middle of the map.');

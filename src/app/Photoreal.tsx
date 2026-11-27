@@ -32,7 +32,7 @@ type Maps3d = any;
 
 let loading: Promise<Maps3d> | null = null;
 
-function loadMaps3d(key: string): Promise<Maps3d> {
+export function loadMaps3d(key: string): Promise<Maps3d> {
   if (loading) return loading;
   loading = new Promise<Maps3d>((resolve, reject) => {
     const w = window as any;

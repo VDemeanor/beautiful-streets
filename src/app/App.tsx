@@ -9,8 +9,9 @@ import { haversine } from '@/lib/geo';
 import { Bay } from './bay';
 import { Flight, mapStage, RIGS, type FlightState } from './flight';
 import Cinematic from './Cinematic';
-import { CHARACTERS, type CharacterId } from './cinema/engine';
+import type { CharacterId } from './cinema/engine';
 import Photoreal, { type PhotorealApi } from './Photoreal';
+import StreetLevel from './StreetLevel';
 import { badges, coverage, dailyWalk, day, EMPTY_GAME, liveStreak, loadGame, recordWalk, routeGems, saveGame, type GameState } from './game';
 import { makeGround } from './ground';
 import { horizonY, skySpot, startSky, type SkyView } from './sky';
@@ -175,7 +176,9 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
   const [engine, setEngine] = useState<'photo' | 'cinema'>('photo');
   const wanted = useRef<'photo' | 'cinema'>('photo');
   /** Who does the walking in the Cinema view. */
-  const [character, setCharacter] = useState<CharacterId>('walker');
+  const [character] = useState<CharacterId>('walker');
+  /** Your own say on particular blocks: use more, use less, or never. Plans follow these. */
+  const [marks, setMarks] = useState<Record<string, 'more' | 'less' | 'never'>>({});
   const [gKey, setGKey] = useState(googleKey);
   const [askKey, setAskKey] = useState(false);
   const [keyDraft, setKeyDraft] = useState('');
@@ -283,7 +286,7 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
           source: 'blocks',
           layout: { 'line-cap': 'round' },
           paint: {
-            'line-color': ['interpolate', ['linear'], ['get', 'score'], 0.1, '#b9c4c1', 0.35, '#8fb09b', 0.6, '#2f6b4f', 0.85, '#123f2b'],
+            'line-color': ['interpolate', ['linear'], ['get', 'score'], 0.15, '#c8442f', 0.32, '#e88a35', 0.48, '#e6c84a', 0.62, '#86bf5c', 0.82, '#1b8a44'],
             'line-width': ['interpolate', ['linear'], ['zoom'], 12, ['+', 0.6, ['*', 1.5, ['get', 'score']]], 17, ['+', 2, ['*', 7, ['get', 'score']]]],
             'line-opacity': 0.85,
           },
@@ -303,6 +306,16 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
           source: 'walked',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: { 'line-color': '#ffd966', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.6, 17, 5] },
+        });
+        // Your own marks: a white-edged band in green for more, grey for less, black for never.
+        map.addSource('marks', { type: 'geojson', data: empty });
+        map.addLayer({ id: 'marks-edge', type: 'line', source: 'marks', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 5, 17, 15] } });
+        map.addLayer({
+          id: 'marks',
+          type: 'line',
+          source: 'marks',
+          layout: { 'line-cap': 'round' },
+          paint: { 'line-color': ['match', ['get', 'm'], 'more', '#0b6b34', 'less', '#8b8f97', '#16181c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 17, 10] },
         });
         // Wide invisible line so thin streets are easy to tap.
         map.addLayer({ id: 'blocks-hit', type: 'line', source: 'blocks', paint: { 'line-width': 18, 'line-opacity': 0 } });
@@ -659,8 +672,7 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
     setGame(loadGame());
     try {
       setMuted(window.localStorage.getItem('bs.sound') === 'off');
-      const who = window.localStorage.getItem('bs.character');
-      if (who && who in CHARACTERS) setCharacter(who as CharacterId);
+      setMarks(JSON.parse(window.localStorage.getItem('bs.marks') ?? '{}'));
     } catch {
       /* storage unavailable */
     }
@@ -670,6 +682,31 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
   useEffect(() => {
     sound.current?.setMuted(muted);
   }, [muted]);
+
+  // Show your own marks on the streets.
+  useEffect(() => {
+    if (!mapReady) return;
+    const map = mapRef.current!;
+    (map.getSource('marks') as GeoJSONSource | undefined)?.setData(lines(blocks.filter((b) => marks[b.id]).map((b) => line(b.coords, { m: marks[b.id] }))));
+    for (const id of ['marks', 'marks-edge']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', threeD ? 'none' : 'visible');
+  }, [mapReady, blocks, marks, threeD]);
+  const mark = (id: string, m: 'more' | 'less' | 'never' | null) => {
+    const next = { ...marks };
+    if (m) next[id] = m;
+    else delete next[id];
+    setMarks(next);
+    try {
+      window.localStorage.setItem('bs.marks', JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  /** The flat map with every block coloured by its score: the place to look streets over and mark them. */
+  const showStreets = () => {
+    endFilm();
+    setReal(false);
+    setThreeD(false);
+  };
 
   // Light up the streets already walked.
   useEffect(() => {
@@ -1052,7 +1089,7 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
     try {
       const weights = MOODS.find((m) => m.id === (preset?.mood ?? mood))!.weights;
       const weightsObj = Object.fromEntries(DIM_KEYS.map((k, i) => [k, weights[i]]));
-      setPlan(await api('/api/plan', { start, minutes: preset?.minutes ?? minutes, weights: weightsObj, hills: preset?.hills ?? hills, noStairs, when: when ? new Date(when).toISOString() : undefined }));
+      setPlan(await api('/api/plan', { start, minutes: preset?.minutes ?? minutes, weights: weightsObj, hills: preset?.hills ?? hills, noStairs, marks, when: when ? new Date(when).toISOString() : undefined }));
     } catch (err) {
       setPlan(null);
       setPlanError(err instanceof Error ? err.message : String(err));
@@ -1123,6 +1160,15 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
         {sunSpot && (
           <div className={`sun ${skyPhase}${sunSpot.above ? ' above' : ''}`} style={{ left: sunSpot.x, top: sunSpot.y }} aria-hidden="true" />
         )}
+        {!threeD && !film && blocks.length > 0 && (
+          <div className="legend">
+            <span>Streets by beauty</span>
+            <i className="legend-ramp" aria-hidden="true" />
+            <span className="legend-ends"><b>plain</b><b>beautiful</b></span>
+            <span className="legend-hint">Tap a block to rate it or change how your walks use it.</span>
+          </div>
+        )}
+        {film && film.rig === 'eye' && film.phase !== 'intro' && gKey && <StreetLevel apiKey={gKey} at={film.where} heading={film.heading} />}
         {nightSky && <div className="stars" style={{ height: nightSky.horizon, opacity: nightSky.fade }} aria-hidden="true" />}
         {nightSky?.moon && <div className="moon" style={{ left: nightSky.moon.x, top: nightSky.moon.y, opacity: nightSky.fade }} aria-hidden="true" />}
         {real && gKey && start && engine === 'cinema' && (
@@ -1259,7 +1305,8 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
                 <button className="tbtn" aria-label="Rotate right" onClick={() => nudge(35, 0)}>↻</button>
                 <button className="tbtn" aria-label="Tilt toward the horizon" onClick={() => nudge(0, 10)}>▲</button>
                 <button className="tbtn" aria-label="Tilt toward the ground" onClick={() => nudge(0, -10)}>▼</button>
-                {!real && <button className="tbtn" aria-pressed={scores} title="Colour every street by its beauty score" onClick={() => setScores((v) => !v)}>Scores</button>}
+                {!real && threeD && <button className="tbtn" aria-pressed={scores} title="Colour every street by its beauty score" onClick={() => setScores((v) => !v)}>Scores</button>}
+                <button className="tbtn" aria-pressed={!threeD} title="Every block coloured by its score. Tap one to change how your walks use it." onClick={showStreets}>Streets</button>
                 <button
                   className="tbtn"
                   aria-label={`Time of day shown: ${timeMode === 'auto' ? 'the real time' : timeMode}. Press to change.`}
@@ -1290,6 +1337,13 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
                 <FragmentRow key={label} label={label} value={selected.dims[i]} />
               ))}
             </div>
+            <p className="label">On my walks, use this block</p>
+            <div className="chips" role="radiogroup" aria-label="How often my walks use this block">
+              {([['more', 'More'], [null, 'As it comes'], ['less', 'Less'], ['never', 'Never']] as ['more' | 'less' | 'never' | null, string][]).map(([m, label]) => (
+                <button key={label} type="button" role="radio" aria-checked={(marks[selected.id] ?? null) === m} className="chip" onClick={() => mark(selected.id, m)}>{label}</button>
+              ))}
+            </div>
+            <p className="label">For everyone</p>
             <div className="row">
               <button className="btn small" onClick={() => thumb(selected, 'B', 1)}>Beautiful</button>
               <button className="btn small" onClick={() => thumb(selected, 'B', 0)}>Not for me</button>
@@ -1409,30 +1463,6 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
                     <div><strong>{Math.round(route.meanScore * 100)}</strong><span>beauty of 100</span></div>
                   </div>
                   <Climb profile={profile} />
-                  {real && engine === 'cinema' && (
-                    <div className="who-walks" role="radiogroup" aria-label="Who walks">
-                      <span className="label">Who walks</span>
-                      {(Object.keys(CHARACTERS) as CharacterId[]).map((id) => (
-                        <button
-                          key={id}
-                          type="button"
-                          role="radio"
-                          aria-checked={character === id}
-                          className="chip"
-                          onClick={() => {
-                            setCharacter(id);
-                            try {
-                              window.localStorage.setItem('bs.character', id);
-                            } catch {
-                              /* storage unavailable */
-                            }
-                          }}
-                        >
-                          {CHARACTERS[id].label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                   {isDaily && daily && <p className="daily-name">Today&rsquo;s walk: {daily.title}</p>}
                   {logged && (
                     <p className="logged" role="status">

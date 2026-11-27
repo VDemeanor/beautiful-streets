@@ -67,6 +67,8 @@ export interface PlanInput {
   hills?: 'avoid' | 'ok' | 'seek';
   /** Keep off stairways. */
   noStairs?: boolean;
+  /** The walker's own marks on particular blocks: use more, use less, or never use. */
+  marks?: Record<string, 'more' | 'less' | 'never'>;
 }
 
 export function designWalk(input: PlanInput): Route | null {
@@ -81,6 +83,11 @@ export function designWalk(input: PlanInput): Route | null {
     let s = cache.get(b.id);
     if (s === undefined) {
       s = Math.max(0, finalScore(b, w, community.get(b.id)) - contextPenalty(b, ctx));
+      // The walker's own say on this block counts for more than any estimate.
+      const mark = input.marks?.[b.id];
+      if (mark === 'more') s = Math.min(1, s + 0.35);
+      else if (mark === 'less') s *= 0.45;
+      else if (mark === 'never') s = 0;
       cache.set(b.id, s);
     }
     return s;
@@ -101,6 +108,11 @@ export function designWalk(input: PlanInput): Route | null {
   const hills = input.hills ?? 'ok';
   const extra: CostFn = (block, forward) => {
     let k = 1;
+    const mark = input.marks?.[block.id];
+    // 'Never' is as good as a wall: the route only crosses it when there is no other way through.
+    if (mark === 'never') k *= 60;
+    else if (mark === 'less') k *= 2.4;
+    else if (mark === 'more') k *= 0.6;
     if (input.noStairs && block.highway === 'steps') k *= 12;
     const grade = Math.abs(block.grade);
     // A 7% street is where most people start to notice; San Francisco goes far beyond that.

@@ -41,7 +41,8 @@ export function pose(phase: number): Part[] {
     parts.push({ x: 0.28 * side, z: -0.27 * swing, w: 0.09, d: 0.11, y0: 0.77 + bob, y1: 0.86 + bob, colour: 'skin' });
   }
   parts.push({ x: 0, z: 0.02, w: 0.44, d: 0.26, y0: 0.9 + bob, y1: 1.48 + bob, colour: 'jacket' });
-  parts.push({ x: 0, z: -0.19, w: 0.3, d: 0.13, y0: 1.02 + bob, y1: 1.42 + bob, colour: 'pack' });
+  // The skirt of the coat, to the knee.
+  parts.push({ x: 0, z: 0.0, w: 0.42, d: 0.25, y0: 0.56 + bob, y1: 0.92 + bob, colour: 'pack' });
   parts.push({ x: 0, z: 0.02, w: 0.13, d: 0.13, y0: 1.48 + bob, y1: 1.54 + bob, colour: 'skin' });
   parts.push({ x: 0, z: 0.03, w: 0.21, d: 0.22, y0: 1.54 + bob, y1: 1.74 + bob, colour: 'skin' });
   parts.push({ x: 0, z: 0.0, w: 0.23, d: 0.24, y0: 1.72 + bob, y1: 1.8 + bob, colour: 'hair' });
@@ -49,7 +50,9 @@ export function pose(phase: number): Part[] {
   return parts;
 }
 
-const COLOURS: Record<Part['colour'], string> = { jacket: '#e2542f', trousers: '#232c44', skin: '#e6b08a', hair: '#3b2a1d', shoe: '#f4f2ec', pack: '#1f5673' };
+// One quiet material, like the figures in an architect's model: a long charcoal coat over
+// dark trousers, nothing bright. The ring of light at their feet is what picks them out.
+const COLOURS: Record<Part['colour'], string> = { jacket: '#33363d', trousers: '#1d1f24', skin: '#d9b9a0', hair: '#26211d', shoe: '#15161a', pack: '#33363d' };
 const RAD = Math.PI / 180;
 
 /**

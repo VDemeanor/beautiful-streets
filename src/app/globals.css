@@ -512,3 +512,20 @@ input[type='text'], input[type='datetime-local'] {
 .hud .climb-ends { color: rgba(255, 255, 255, 0.85); }
 .who-walks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 12px; }
 .who-walks .label { font-weight: 600; margin-right: 4px; }
+
+
+/* ---------- Streets, colour-coded ---------- */
+.legend {
+  position: absolute; left: 10px; bottom: 74px; z-index: 3; display: grid; gap: 3px; width: 190px; padding: 8px 10px;
+  border: 1.5px solid var(--ink); border-radius: 4px; background: rgba(255, 255, 255, 0.95); font-size: 0.75rem; font-weight: 600;
+}
+.legend-ramp { display: block; height: 9px; border-radius: 2px; background: linear-gradient(to right, #c8442f, #e88a35, #e6c84a, #86bf5c, #1b8a44); }
+.legend-ends { display: flex; justify-content: space-between; font-weight: 400; }
+.legend-ends b { font-weight: 400; }
+.legend-hint { font-weight: 400; color: var(--ink-soft); }
+
+/* ---------- Eye level: street photographs under the film's readouts ---------- */
+.streetlevel { position: absolute; inset: 0; z-index: 2; background: #0b1018; }
+/* Kept inside the film bars, so the credits on the photograph stay in view. */
+.streetlevel-view { position: absolute; inset: 9% 0; }
+.streetlevel-note { position: absolute; left: 50%; top: 46%; transform: translateX(-50%); margin: 0; padding: 8px 14px; border-radius: 999px; background: rgba(10, 16, 26, 0.8); color: #fff; font-size: 0.875rem; white-space: nowrap; }

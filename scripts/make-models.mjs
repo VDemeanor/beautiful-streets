@@ -150,7 +150,7 @@ export function ferry() {
 
 /** The walker at one moment of the stride. Keep in step with pose() in src/app/walker.ts. */
 export function walker(phase) {
-  const materials = [paint([0.89, 0.33, 0.18], 0, 0.7), paint([0.14, 0.17, 0.27], 0, 0.8), paint([0.9, 0.69, 0.54], 0, 0.7), paint([0.23, 0.16, 0.11], 0, 0.8), paint([0.96, 0.95, 0.93], 0, 0.6), paint([0.12, 0.34, 0.45], 0, 0.7)];
+  const materials = [paint([0.2, 0.21, 0.24], 0, 0.8), paint([0.11, 0.12, 0.14], 0, 0.8), paint([0.85, 0.73, 0.63], 0, 0.7), paint([0.15, 0.13, 0.11], 0, 0.8), paint([0.08, 0.09, 0.1], 0, 0.6), paint([0.2, 0.21, 0.24], 0, 0.8)];
   const [JACKET, TROUSERS, SKIN, HAIR, SHOE, PACK] = [0, 1, 2, 3, 4, 5];
   const s = Math.sin(phase);
   const c = Math.cos(phase);
@@ -168,7 +168,7 @@ export function walker(phase) {
     part(0.28 * side, -0.27 * swing, 0.09, 0.11, 0.77 + bob, 0.86 + bob, SKIN);
   }
   part(0, 0.02, 0.44, 0.26, 0.9 + bob, 1.48 + bob, JACKET);
-  part(0, -0.19, 0.3, 0.13, 1.02 + bob, 1.42 + bob, PACK);
+  part(0, 0, 0.42, 0.25, 0.56 + bob, 0.92 + bob, PACK);
   part(0, 0.02, 0.13, 0.13, 1.48 + bob, 1.54 + bob, SKIN);
   part(0, 0.03, 0.21, 0.22, 1.54 + bob, 1.74 + bob, SKIN);
   part(0, 0, 0.23, 0.24, 1.72 + bob, 1.8 + bob, HAIR);

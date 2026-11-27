@@ -12,13 +12,14 @@ import { drawWalker } from './walker';
  * It can be paused, scrubbed, sped up and re-shot with a different rig at any time.
  */
 
-export type Rig = 'director' | 'chase' | 'side' | 'drone' | 'orbit';
+export type Rig = 'director' | 'chase' | 'side' | 'drone' | 'orbit' | 'eye';
 export const RIGS: { id: Rig; label: string; hint: string }[] = [
   { id: 'director', label: 'Director', hint: 'Cuts between all the angles' },
   { id: 'chase', label: 'Follow', hint: 'Behind you, looking ahead' },
   { id: 'side', label: 'Tracking', hint: 'Alongside, facing the houses' },
   { id: 'drone', label: 'Drone', hint: 'High above, panning slowly' },
   { id: 'orbit', label: 'Orbit', hint: 'Circling you as you walk' },
+  { id: 'eye', label: 'Eye level', hint: 'What you would see walking it' },
 ];
 
 export interface FlightState {
@@ -35,6 +36,9 @@ export interface FlightState {
   cuts: number;
   rig: Rig;
   speed: number;
+  /** Where the walker is and which way they face, for views that follow them at street level. */
+  where: LngLat;
+  heading: number;
 }
 
 export interface Shot {
@@ -193,7 +197,7 @@ export class Flight {
     this.faced = this.total > 3 ? bearingBetween(this.at(0), this.at(3)) : 0;
     stage.walker(this.at(0), this.faced);
 
-    this.state = { playing: false, phase: this.introMs ? 'intro' : 'travel', progress: 0, metres: 0, total: this.total, leg: 0, cuts: 0, rig: 'director', speed: 1 };
+    this.state = { playing: false, phase: this.introMs ? 'intro' : 'travel', progress: 0, metres: 0, total: this.total, leg: 0, cuts: 0, rig: 'director', speed: 1, where: this.total > 0 ? this.at(0) : [0, 0], heading: 0 };
   }
 
   get valid() {
@@ -258,6 +262,11 @@ export class Flight {
         const look = this.at(d);
         return { look, bearing: h + (flip ? -82 : 82), pitch: this.aerial ? 40 : 74, zoom: this.zoomFor((this.aerial ? 190 : 62) - 8 * t, 52, look), lens: 52 };
       }
+      case 'eye': {
+        // Standing height, just behind the walker's shoulder, looking where they are going.
+        const look = this.at(d + 16);
+        return { look, bearing: h, pitch: 84, zoom: this.zoomFor(this.aerial ? 60 : 11, 70, look), lens: 70 };
+      }
       case 'drone':
         return { look: this.at(d + 45), bearing: h - 28 + 56 * t, pitch: this.aerial ? 46 : 56, zoom: 16.45, lens: 40 };
       case 'orbit':
@@ -293,7 +302,7 @@ export class Flight {
           s.look[1] + (back * Math.cos(b)) / 111320,
         ];
         // A close camera only needs to clear the pavement; a distant one needs to clear rooftops.
-        if (lookGround + up > ground(cam) + clamp(distance * 0.1, 2.5, 14)) return pitch;
+        if (lookGround + up > ground(cam) + clamp(distance * 0.1, 1.2, 14)) return pitch;
       }
       return 45;
     } catch {
@@ -321,7 +330,7 @@ export class Flight {
   }
 
   private emit(patch: Partial<FlightState>) {
-    this.state = { ...this.state, ...patch };
+    this.state = { ...this.state, ...patch, where: this.total > 0 ? this.at(this.d) : this.state.where, heading: this.faced };
     this.onState(this.state);
   }
 
@@ -384,7 +393,8 @@ export class Flight {
       const arrive = Math.min(1, 0.3 + (this.total - this.d) / 60);
       // Close to the ground the same speed looks far faster, so street-level shots slow down.
       const shooting = s.rig === 'director' ? this.sequence[Math.floor(this.d / this.shotMetres) % this.sequence.length] : s.rig;
-      const near = this.aerial ? 1 : shooting === 'chase' ? 0.5 : shooting === 'side' ? 0.72 : 1;
+      // At eye level the walk slows to something like a brisk bike ride, so there is time to look.
+      const near = shooting === 'eye' ? (this.aerial ? 0.55 : 0.22) : this.aerial ? 1 : shooting === 'chase' ? 0.5 : shooting === 'side' ? 0.72 : 1;
       // Where the city is still loading in, ease right down and let it catch up.
       this.flow = lerp(this.flow, this.stage.busy?.() ? 0.3 : 1, 0.04);
       this.d = Math.min(this.total, this.d + (dt / 1000) * 42 * s.speed * away * corner * arrive * near * (this.stage.pace ?? 1) * this.flow);
