@@ -9,6 +9,7 @@ import { haversine } from '@/lib/geo';
 import { Bay } from './bay';
 import { Flight, mapStage, RIGS, type FlightState } from './flight';
 import Cinematic from './Cinematic';
+import { CHARACTERS, type CharacterId } from './cinema/engine';
 import Photoreal, { type PhotorealApi } from './Photoreal';
 import { badges, coverage, dailyWalk, day, EMPTY_GAME, liveStreak, loadGame, recordWalk, routeGems, saveGame, type GameState } from './game';
 import { makeGround } from './ground';
@@ -100,6 +101,53 @@ function SideGlyph({ side }: { side: Side }) {
   );
 }
 
+/** The walk's ups and downs, with a marker where the walker is when the film is playing. */
+function Climb({ profile, at }: { profile: { d: number; ft: number }[]; at?: number }) {
+  if (profile.length < 2) return null;
+  const total = profile[profile.length - 1].d;
+  const low = Math.min(...profile.map((p) => p.ft));
+  const high = Math.max(...profile.map((p) => p.ft));
+  const span = Math.max(high - low, 30);
+  const x = (d: number) => (d / total) * 100;
+  const y = (ft: number) => 38 - ((ft - low) / span) * 34;
+  const line = profile.map((p) => `${x(p.d).toFixed(2)},${y(p.ft).toFixed(2)}`).join(' ');
+  // Height and slope at the marker, read off the stretch it is on.
+  let here: { ft: number; grade: number } | null = null;
+  if (at !== undefined) {
+    const i = Math.max(1, profile.findIndex((p) => p.d >= at));
+    const a = profile[i - 1];
+    const b = profile[i] ?? a;
+    const f = b.d > a.d ? Math.min(1, Math.max(0, (at - a.d) / (b.d - a.d))) : 0;
+    here = { ft: a.ft + (b.ft - a.ft) * f, grade: b.d > a.d ? ((b.ft - a.ft) / 3.28084 / (b.d - a.d)) * 100 : 0 };
+  }
+  const done = here && at !== undefined ? [...profile.filter((p) => p.d < at).map((p) => `${x(p.d).toFixed(2)},${y(p.ft).toFixed(2)}`), `${x(at).toFixed(2)},${y(here.ft).toFixed(2)}`].join(' ') : '';
+  const slope = here ? (Math.abs(here.grade) < 1.5 ? 'level' : `${Math.abs(here.grade).toFixed(0)}% ${here.grade > 0 ? 'uphill' : 'downhill'}`) : '';
+  return (
+    <div className="climb">
+      <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={`Elevation along the walk, from ${Math.round(low)} to ${Math.round(high)} feet`}>
+        <polygon className="area" points={`0,40 ${line} 100,40`} />
+        {here && at !== undefined && <polygon className="done" points={`0,40 ${done} ${x(at).toFixed(2)},40`} />}
+        <polyline className="line" points={line} />
+        {here && at !== undefined && <line className="here" x1={x(at)} x2={x(at)} y1={0} y2={40} />}
+      </svg>
+      <div className="climb-ends">
+        {here ? (
+          <>
+            <span>{Math.round(here.ft)} ft up, {slope}</span>
+            <span>high point {Math.round(high)} ft</span>
+          </>
+        ) : (
+          <>
+            <span>Lowest {Math.round(low)} ft</span>
+            <span>Elevation along the walk</span>
+            <span>Highest {Math.round(high)} ft</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function App({ mapStyle, googleKey }: { mapStyle: string; googleKey: string }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -126,6 +174,8 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
   /** Which real city is showing: Google's own viewer, or the cinematic renderer. */
   const [engine, setEngine] = useState<'photo' | 'cinema'>('photo');
   const wanted = useRef<'photo' | 'cinema'>('photo');
+  /** Who does the walking in the Cinema view. */
+  const [character, setCharacter] = useState<CharacterId>('walker');
   const [gKey, setGKey] = useState(googleKey);
   const [askKey, setAskKey] = useState(false);
   const [keyDraft, setKeyDraft] = useState('');
@@ -609,6 +659,8 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
     setGame(loadGame());
     try {
       setMuted(window.localStorage.getItem('bs.sound') === 'off');
+      const who = window.localStorage.getItem('bs.character');
+      if (who && who in CHARACTERS) setCharacter(who as CharacterId);
     } catch {
       /* storage unavailable */
     }
@@ -845,6 +897,26 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
   // Gems wait at the best spots of the walk and are picked up as the walker passes.
   const gems = useMemo(() => (legs ? routeGems(legs, (id) => byId.get(id)) : []), [legs, byId]);
   const gemsGot = film ? gems.filter((g) => g.at <= film.metres + 3).length : 0;
+
+  /** The height of the ground along the walk: metres walked against feet above sea level. */
+  const profile = useMemo(() => {
+    if (!legs) return [];
+    const out: { d: number; ft: number }[] = [];
+    let d = 0;
+    for (const leg of legs) {
+      const block = byId.get(leg.blockId);
+      if (!block || block.elev == null) {
+        d += leg.len;
+        continue;
+      }
+      // Each block is a straight slope between its two ends.
+      const rise = block.grade * block.len * (leg.forward ? 1 : -1);
+      out.push({ d, ft: (block.elev - rise / 2) * 3.28084 }, { d: d + leg.len, ft: (block.elev + rise / 2) * 3.28084 });
+      d += leg.len;
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [legs]);
   useEffect(() => {
     for (const m of gemMarkers.current) m.remove();
     gemMarkers.current = [];
@@ -1061,6 +1133,7 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
             legs={legs}
             altitude={ground}
             sun={sun}
+            character={character}
             onReady={(api) => {
               realApi.current = api;
               setRealReady(!!api);
@@ -1137,6 +1210,7 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
               {gems.length > 0 && <span className="hud-gems"><i className="gem-icon" aria-hidden="true" />{gemsGot} of {gems.length} gems</span>}
               <span>{Math.max(0, Math.round(plan.route.minutes * (1 - film.progress)))} min of walking left</span>
             </div>
+            <Climb profile={profile} at={film.metres} />
           </div>
         )}
         {film && filmStep && film.phase === 'travel' && (
@@ -1334,6 +1408,31 @@ export default function App({ mapStyle, googleKey }: { mapStyle: string; googleK
                     <div><strong>{feet(route.climbM)}</strong><span>feet of climb</span></div>
                     <div><strong>{Math.round(route.meanScore * 100)}</strong><span>beauty of 100</span></div>
                   </div>
+                  <Climb profile={profile} />
+                  {real && engine === 'cinema' && (
+                    <div className="who-walks" role="radiogroup" aria-label="Who walks">
+                      <span className="label">Who walks</span>
+                      {(Object.keys(CHARACTERS) as CharacterId[]).map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={character === id}
+                          className="chip"
+                          onClick={() => {
+                            setCharacter(id);
+                            try {
+                              window.localStorage.setItem('bs.character', id);
+                            } catch {
+                              /* storage unavailable */
+                            }
+                          }}
+                        >
+                          {CHARACTERS[id].label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {isDaily && daily && <p className="daily-name">Today&rsquo;s walk: {daily.title}</p>}
                   {logged && (
                     <p className="logged" role="status">

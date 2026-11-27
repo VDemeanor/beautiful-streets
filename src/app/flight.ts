@@ -105,12 +105,13 @@ export function mapStage(map: maplibregl.Map): Stage {
       // Up close the figure is life size; from further off it grows so it can still be found.
       const c = map.getCenter();
       const distance = cameraDistance({ look: [c.lng, c.lat], bearing: 0, pitch: 0, zoom: map.getZoom(), lens: map.getVerticalFieldOfView?.() ?? NORMAL_LENS }, map.getContainer().getBoundingClientRect().height);
-      drawWalker(map, at, heading, clamp(distance / 26, 1.15, 9), (performance.now() / 1000) * 2 * Math.PI * 1.7);
+      // Close to life size always: the pool of light at their feet is what makes them easy to find.
+      drawWalker(map, at, heading, clamp(distance / 60, 1.1, 3), (performance.now() / 1000) * 2 * Math.PI * 1.7);
       if (!orb) {
         // A pool of light at their feet.
         const el = document.createElement('div');
         el.className = 'walker';
-        el.innerHTML = '<span class="walker-beam"></span><span class="walker-glow"></span>' + Array.from({ length: 4 }, (_, i) => `<i class="spark" style="--i:${i}"></i>`).join('');
+        el.innerHTML = '<span class="walker-glow"></span>' + Array.from({ length: 4 }, (_, i) => `<i class="spark" style="--i:${i}"></i>`).join('');
         orb = new maplibregl.Marker({ element: el, opacityWhenCovered: '1' }).setLngLat(at).addTo(map);
       } else orb.setLngLat(at);
     },

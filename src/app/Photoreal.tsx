@@ -216,7 +216,7 @@ export default function Photoreal({ apiKey, start, legs, altitude, onReady, onEr
               const tune = (window as any).__bsWalkerTune ?? { heading: 180, tilt: 270, altitude: 0, mode: 'RELATIVE_TO_MESH' };
               const step = Math.floor((performance.now() / 1000) * 1.7 * 4) % 4;
               // Up close the figure is life size; from further off it grows so it can still be found.
-              const scale = Math.max(1.6, Math.min(12, (Number(map.range) || 60) / 20));
+              const scale = Math.max(1.3, Math.min(4, (Number(map.range) || 60) / 60));
               const orientation = { heading: (((heading + tune.heading) % 360) + 360) % 360, tilt: tune.tilt, roll: 0 };
               if (!walker.length) {
                 for (let i = 0; i < 4; i++) {
@@ -225,22 +225,18 @@ export default function Photoreal({ apiKey, start, legs, altitude, onReady, onEr
                   walker.push(model);
                 }
               }
-              // A beacon over their head, so they can be found from the air.
-              const over = { lat: at[1], lng: at[0], altitude: 2.4 * scale + 3 };
-              if (!beacon) {
-                // Drawn even when a building is in the way, so the walker can always be found.
-                beacon = svgMarker(lib, { position: over, altitudeMode: 'RELATIVE_TO_MESH', drawsWhenOccluded: true }, BEACON_SVG);
-                map.append(beacon);
-              } else beacon.position = over;
-              // A shaft of light standing over them, like a waypoint in a game.
-              const shaft = [
-                { lat: at[1], lng: at[0], altitude: 1 },
-                { lat: at[1], lng: at[0], altitude: 30 + 12 * scale },
-              ];
+              // A ring of light on the ground around their feet, as a game marks the one you are
+              // playing. It shows through buildings, so they can be found when out of sight.
+              const reach = 2.2 * Math.max(1, (Number(map.range) || 60) / 45);
+              const kx = 111320 * Math.cos((at[1] * Math.PI) / 180);
+              const circle = Array.from({ length: 25 }, (_, n) => {
+                const a = (n / 24) * Math.PI * 2;
+                return { lat: at[1] + (Math.cos(a) * reach) / 111320, lng: at[0] + (Math.sin(a) * reach) / kx, altitude: 0.5 };
+              });
               if (!pillar) {
-                pillar = new lib.Polyline3DElement({ path: shaft, altitudeMode: 'RELATIVE_TO_GROUND', drawsOccludedSegments: true, strokeColor: '#ffd98a', outerColor: '#ff7a3d', strokeWidth: 7, outerWidth: 0.45 });
+                pillar = new lib.Polyline3DElement({ path: circle, altitudeMode: 'RELATIVE_TO_MESH', drawsOccludedSegments: true, strokeColor: '#ffd98a', outerColor: '#ff7a3d', strokeWidth: 6, outerWidth: 0.4 });
                 map.append(pillar);
-              } else pillar.path = shaft;
+              } else pillar.path = circle;
               walker.forEach((model, i) => {
                 model.position = { lat: at[1], lng: at[0], altitude: i === step ? tune.altitude : -500 };
                 model.orientation = orientation;

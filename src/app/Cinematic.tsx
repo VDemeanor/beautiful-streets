@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { LngLat, RouteLeg } from '@/lib/types';
-import type { CinemaApi, SunAt } from './cinema/engine';
+import type { CharacterId, CinemaApi, SunAt } from './cinema/engine';
 
 /**
  * The cinematic view: the real city in a game-style renderer, with its own
@@ -18,11 +18,12 @@ interface Props {
   /** Ground height in metres above sea level near a point. */
   altitude: (at: LngLat) => number;
   sun: SunAt;
+  character: CharacterId;
   onReady: (api: CinemaApi | null) => void;
   onError: (message: string, keyRefused: boolean) => void;
 }
 
-export default function Cinematic({ apiKey, start, legs, altitude, sun, onReady, onError }: Props) {
+export default function Cinematic({ apiKey, start, legs, altitude, sun, character, onReady, onError }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<CinemaApi | null>(null);
   const [ready, setReady] = useState(false);
@@ -37,7 +38,7 @@ export default function Cinematic({ apiKey, start, legs, altitude, sun, onReady,
     import('./cinema/engine')
       .then(({ createEngine }) => {
         if (cancelled || !host.current) return;
-        const api = createEngine(host.current, { apiKey, start, altitude: (at) => altitudeRef.current(at), sun: sunRef.current, onError });
+        const api = createEngine(host.current, { apiKey, start, altitude: (at) => altitudeRef.current(at), sun: sunRef.current, character, onError });
         engine.current = api;
         // Handy when tuning the look from the browser console.
         (window as unknown as { __bsCinema?: CinemaApi }).__bsCinema = api;
@@ -62,6 +63,10 @@ export default function Cinematic({ apiKey, start, legs, altitude, sun, onReady,
   useEffect(() => {
     if (ready) engine.current?.light(sun);
   }, [ready, sun]);
+
+  useEffect(() => {
+    if (ready) engine.current?.character(character);
+  }, [ready, character]);
 
   useEffect(() => {
     if (ready) engine.current?.route(legs?.length ? legs.flatMap((l) => l.coords) : null);

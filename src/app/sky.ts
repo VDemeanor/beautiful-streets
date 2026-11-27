@@ -15,21 +15,53 @@ export interface SkyView {
   height: number;
 }
 
+/** A kind of bird: how big it is drawn, how it is coloured and how it flies. */
+interface Species {
+  /** Half wingspan on screen, as a multiple of true size, and its limits in pixels. */
+  size: number;
+  min: number;
+  max: number;
+  /** Wing colour by day, and the dark edge that makes it read against a bright sky. */
+  wing: string;
+  edge: string;
+  /** Metres per second. */
+  speed: number;
+  /** Wingbeats per second, and the share of the time spent beating rather than gliding. */
+  beat: number;
+  flapping: number;
+  /** How bent the wing is: gulls are an "M", hawks and pelicans hold theirs flat. */
+  bend: number;
+  /** A spot of colour on the head, for the parrots. */
+  cap?: string;
+}
+
+const SPECIES = {
+  gull: { size: 3.4, min: 3, max: 11, wing: 'rgba(250,250,248,0.95)', edge: 'rgba(34,40,50,0.5)', speed: 9, beat: 2.4, flapping: 0.62, bend: 0.22 },
+  // Brown pelicans cross the waterfront in a line, low and slow, hardly beating their wings.
+  pelican: { size: 3.6, min: 4, max: 15, wing: 'rgba(92,78,66,0.96)', edge: 'rgba(30,24,20,0.5)', speed: 11, beat: 1.1, flapping: 0.3, bend: 0.1 },
+  // The wild parrots of Telegraph Hill: small, green, loud and fast.
+  parrot: { size: 3.2, min: 2.4, max: 7, wing: 'rgba(58,170,74,0.97)', edge: 'rgba(16,60,26,0.55)', speed: 15, beat: 6, flapping: 0.9, bend: 0.3, cap: 'rgba(214,50,44,0.95)' },
+  // A red-tailed hawk turning on the updraught over the hill, wings held flat.
+  hawk: { size: 4, min: 4, max: 14, wing: 'rgba(120,84,52,0.96)', edge: 'rgba(40,26,14,0.55)', speed: 8, beat: 1.4, flapping: 0.08, bend: 0.05 },
+  pigeon: { size: 3, min: 2.2, max: 6.5, wing: 'rgba(138,146,160,0.96)', edge: 'rgba(40,44,54,0.55)', speed: 14, beat: 5, flapping: 0.8, bend: 0.28 },
+  crow: { size: 3.2, min: 2.6, max: 8, wing: 'rgba(22,22,26,0.96)', edge: 'rgba(0,0,0,0.3)', speed: 10, beat: 3, flapping: 0.7, bend: 0.2 },
+} satisfies Record<string, Species>;
+
 interface Bird {
-  flock: number;
+  kind: keyof typeof SPECIES;
+  /** Where the flock circles: a fixed place, or null to drift after the camera. */
+  home: LngLat | null;
   radius: number;
+  /** Below 1 the circle is squashed into a long oval, so a flock passes by in a line. */
+  squash: number;
+  /** Compass bearing of the oval's long side. */
+  along: number;
   height: number;
   angle: number;
   clockwise: number;
   wobble: number;
   flap: number;
 }
-
-/** Aquatic Park and the bay shore, and Telegraph Hill. Flock 0 follows the camera instead. */
-const HOMES: LngLat[] = [
-  [-122.4235, 37.8083],
-  [-122.4059, 37.8025],
-];
 
 interface Plane {
   from: LngLat;
@@ -93,17 +125,39 @@ export function startSky(canvas: HTMLCanvasElement, view: () => SkyView | null, 
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let flock = 0; flock <= HOMES.length; flock++)
-    for (let i = 0; i < (flock === 0 ? 7 : 6); i++)
+  const flock = (kind: Bird['kind'], count: number, home: LngLat | null, radius: [number, number], height: [number, number], shape?: { squash: number; along: number; line?: boolean }) => {
+    const turnsClockwise = rand() < 0.5 ? 1 : -1;
+    const lead = rand() * Math.PI * 2;
+    for (let i = 0; i < count; i++)
       birds.push({
-        flock,
-        radius: 55 + rand() * 170,
-        height: 35 + rand() * 75,
-        angle: rand() * Math.PI * 2,
-        clockwise: rand() < 0.5 ? 1 : -1,
-        wobble: rand() * 10,
+        kind,
+        home,
+        // In a line, each bird follows the one in front around the same oval.
+        radius: shape?.line ? radius[0] : radius[0] + rand() * (radius[1] - radius[0]),
+        squash: shape?.squash ?? 1,
+        along: shape?.along ?? 0,
+        height: shape?.line ? height[0] + i * 0.6 : height[0] + rand() * (height[1] - height[0]),
+        angle: shape?.line ? lead - i * 0.035 * turnsClockwise : rand() * Math.PI * 2,
+        clockwise: shape?.line ? turnsClockwise : rand() < 0.5 ? 1 : -1,
+        wobble: shape?.line ? 0 : rand() * 10,
         flap: rand() * 10,
       });
+  };
+  // Gulls over the camera, the shore and Telegraph Hill.
+  flock('gull', 7, null, [55, 225], [35, 110]);
+  flock('gull', 6, [-122.4235, 37.8083], [55, 225], [35, 110]);
+  flock('gull', 5, [-122.4059, 37.8025], [55, 225], [35, 110]);
+  // A squadron of pelicans working along the northern waterfront.
+  flock('pelican', 7, [-122.4135, 37.8098], [620, 620], [14, 14], { squash: 0.12, along: 80, line: true });
+  // The Telegraph Hill parrots, in a tight noisy flock.
+  flock('parrot', 9, [-122.4058, 37.8018], [40, 95], [30, 55]);
+  // Hawks high over Russian Hill, and one that follows the camera.
+  flock('hawk', 2, [-122.4186, 37.8012], [140, 240], [190, 260]);
+  flock('hawk', 1, null, [220, 260], [230, 250]);
+  // Pigeons wheeling low over the streets, and a few crows.
+  flock('pigeon', 11, null, [35, 80], [18, 34]);
+  flock('pigeon', 9, [-122.4104, 37.7986], [30, 70], [16, 30]);
+  flock('crow', 3, null, [70, 150], [25, 60]);
 
   let follow: LngLat | null = null;
   let raf = 0;
@@ -212,23 +266,29 @@ export function startSky(canvas: HTMLCanvasElement, view: () => SkyView | null, 
     const c = v.shot.look;
     follow = follow ? [follow[0] + (c[0] - follow[0]) * Math.min(1, dt * 0.5), follow[1] + (c[1] - follow[1]) * Math.min(1, dt * 0.5)] : c;
     for (const b of birds) {
-      const home = b.flock === 0 ? follow : HOMES[b.flock - 1];
-      const r = b.radius + 22 * Math.sin(t * 0.21 + b.wobble);
-      // Gulls cruise at roughly 9 m/s.
-      b.angle += (b.clockwise * 9 * dt) / r;
+      const kind: Species = SPECIES[b.kind];
+      const home = b.home ?? follow;
+      const r = b.radius + (b.wobble ? 22 * Math.sin(t * 0.21 + b.wobble) : 0);
+      b.angle += (b.clockwise * kind.speed * dt) / r;
       const kx = 111320 * Math.cos(home[1] * RAD);
-      const spot = (a: number): LngLat => [home[0] + (r * Math.sin(a)) / kx, home[1] + (r * Math.cos(a)) / 111320];
-      const height = b.height + 9 * Math.sin(t * 0.4 + b.wobble * 2);
+      const tilt = b.along * RAD;
+      const spot = (a: number): LngLat => {
+        // A circle, or an oval laid along a compass bearing.
+        const long = r * Math.cos(a);
+        const short = r * b.squash * Math.sin(a);
+        return [home[0] + (long * Math.sin(tilt) + short * Math.cos(tilt)) / kx, home[1] + (long * Math.cos(tilt) - short * Math.sin(tilt)) / 111320];
+      };
+      const height = b.height + (b.wobble ? 9 * Math.sin(t * 0.4 + b.wobble * 2) : 0);
       const here = project(spot(b.angle), height);
       const ahead = project(spot(b.angle + (b.clockwise * 12) / r), height);
       if (!here || !ahead || !inView(here, 40) || here.scale > 30) continue;
       // Drawn a few times life size, or they would be specks.
-      const span = Math.max(3, Math.min(11, here.scale * 3.4));
-      // Seen from a distance a gull is a shallow "M"; it banks a little into its turn.
+      const span = Math.max(kind.min, Math.min(kind.max, here.scale * kind.size));
+      // Birds bank a little into their turn.
       const bank = Math.max(-0.45, Math.min(0.45, ((ahead.x - here.x) / 12) * 0.12)) * b.clockwise;
       // Flap in bursts, then glide.
       const cycle = (t * 0.33 + b.flap) % 1;
-      const beat = cycle < 0.62 ? Math.sin((t * 7.5 + b.flap) * 2) : 0.3;
+      const beat = cycle < kind.flapping ? Math.sin((t * kind.beat * 3.1 + b.flap) * 2) : 0.3;
       const lift = span * 0.42 * beat;
       g.save();
       g.translate(here.x, here.y);
@@ -240,14 +300,21 @@ export function startSky(canvas: HTMLCanvasElement, view: () => SkyView | null, 
         g.lineWidth = width;
         g.beginPath();
         g.moveTo(-span, -lift);
-        g.quadraticCurveTo(-span * 0.45, -lift * 0.2 - span * 0.22, 0, 0);
-        g.quadraticCurveTo(span * 0.45, -lift * 0.2 - span * 0.22, span, -lift);
+        g.quadraticCurveTo(-span * 0.45, -lift * 0.2 - span * kind.bend, 0, 0);
+        g.quadraticCurveTo(span * 0.45, -lift * 0.2 - span * kind.bend, span, -lift);
         g.stroke();
       };
-      if (dark) wing('rgba(190,200,225,0.4)', Math.max(0.8, span * 0.13)); // a pale shape against the night
+      const thick = b.kind === 'hawk' || b.kind === 'pelican' ? 0.2 : 0.13;
+      if (dark) wing('rgba(190,200,225,0.4)', Math.max(0.8, span * thick)); // a pale shape against the night
       else {
-        wing('rgba(34,40,50,0.5)', Math.max(1.5, span * 0.26)); // dark edge so they read against bright sky
-        wing('rgba(250,250,248,0.95)', Math.max(0.8, span * 0.13)); // white wings
+        wing(kind.edge, Math.max(1.5, span * thick * 2));
+        wing(kind.wing, Math.max(0.8, span * thick));
+        if (kind.cap && span > 3) {
+          g.fillStyle = kind.cap;
+          g.beginPath();
+          g.arc(0, -span * 0.12, Math.max(0.9, span * 0.16), 0, Math.PI * 2);
+          g.fill();
+        }
       }
       g.restore();
     }

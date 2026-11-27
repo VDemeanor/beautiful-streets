@@ -36,6 +36,8 @@ export interface CinemaApi {
   vehicles(list: Vehicle[]): void;
   nextTurn(at: LngLat | null, label?: string): void;
   gems(list: { where: LngLat; label: string }[]): void;
+  /** Change who is walking. */
+  character(id: CharacterId): void;
   /** Draw the planned walk, or clear it with null. */
   route(path: LngLat[] | null): void;
   light(sun: SunAt): void;
@@ -44,7 +46,17 @@ export interface CinemaApi {
   dispose(): void;
 }
 
+export type CharacterId = 'walker' | 'ranger' | 'robot' | 'fox';
+/** Who can do the walking: the model, how tall they stand, and which way the model faces. */
+export const CHARACTERS: Record<CharacterId, { label: string; src: string; height: number; turn: number }> = {
+  walker: { label: 'Walker', src: '/models/walker-rig.glb', height: 1.8, turn: 0 },
+  ranger: { label: 'Ranger', src: '/models/ranger.glb', height: 1.85, turn: Math.PI },
+  robot: { label: 'Robot', src: '/models/robot.glb', height: 1.7, turn: 0 },
+  fox: { label: 'Fox', src: '/models/fox.glb', height: 0.85, turn: 0 },
+};
+
 interface Options {
+  character: CharacterId;
   apiKey: string;
   start: LngLat;
   /** Ground height in metres above sea level, from the street data. */
@@ -269,38 +281,68 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
   const walker = new THREE.Group();
   walker.visible = false;
   scene.add(walker);
+  const body = new THREE.Group();
+  walker.add(body);
   let mixer: THREE.AnimationMixer | null = null;
+  /** The hips of the human figures, and how they sit at rest, for steadying the walk. */
+  let hips: { bone: THREE.Object3D; rest: THREE.Quaternion; x: number } | null = null;
+  let wearing: CharacterId | null = null;
   const gltf = new GLTFLoader();
-  gltf.load('/models/walker-rig.glb', (model) => {
-    model.scene.traverse((node) => {
-      const mesh = node as THREE.SkinnedMesh;
-      if (!mesh.isMesh) return;
-      mesh.castShadow = true;
-      mesh.frustumCulled = false;
-      const material = (mesh.material as THREE.MeshStandardMaterial).clone();
-      // A pale figure with international-orange joints, easy to pick out against the street.
-      material.color.set(/Joints/i.test(material.name) ? 0xe2542f : 0xd8d2c6);
-      material.roughness = 0.6;
-      material.metalness = 0;
-      mesh.material = material;
+  const character = (id: CharacterId) => {
+    if (id === wearing) return;
+    wearing = id;
+    const who = CHARACTERS[id];
+    gltf.load(who.src, (model) => {
+      if (wearing !== id || disposed) return;
+      body.clear();
+      hips = null;
+      model.scene.traverse((node) => {
+        const mesh = node as THREE.SkinnedMesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = true;
+        mesh.frustumCulled = false;
+        if (id === 'walker') {
+          // A pale figure with international-orange joints, easy to pick out against the street.
+          const material = (mesh.material as THREE.MeshStandardMaterial).clone();
+          material.color.set(/Joints/i.test(material.name) ? 0xe2542f : 0xd8d2c6);
+          material.roughness = 0.6;
+          material.metalness = 0;
+          mesh.material = material;
+        }
+      });
+      // Models come in every size, so each is stood up to its own proper height.
+      model.scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model.scene);
+      const tall = box.max.y - box.min.y;
+      if (tall > 0.05 && tall < 5000) model.scene.scale.multiplyScalar(who.height / tall);
+      model.scene.rotation.y = who.turn;
+      body.add(model.scene);
+      mixer = new THREE.AnimationMixer(model.scene);
+      const walk = model.animations.find((a) => /^walk/i.test(a.name)) ?? model.animations.find((a) => /walk/i.test(a.name)) ?? model.animations[0];
+      if (walk) mixer.clipAction(walk).play();
+      if (id === 'walker') {
+        const bone = model.scene.getObjectByName('mixamorigHips');
+        if (bone) hips = { bone, rest: bone.quaternion.clone(), x: bone.position.x };
+      }
     });
-    walker.add(model.scene);
-    mixer = new THREE.AnimationMixer(model.scene);
-    const walk = model.animations.find((a) => /walk/i.test(a.name)) ?? model.animations[0];
-    if (walk) mixer.clipAction(walk).play();
-  });
-  // A shaft of light standing over the walker, like a waypoint in a game. It is drawn over
-  // everything, so they can be found even behind a building.
-  const pillar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.22, 0.5, 34, 12, 1, true).translate(0, 19, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
-  );
-  pillar.renderOrder = 5;
-  walker.add(pillar);
-  const flare = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe2a8, toneMapped: false, depthTest: false, transparent: true, opacity: 0.95 }));
-  flare.position.y = 2.6;
-  flare.renderOrder = 6;
-  walker.add(flare);
+  };
+  /** This figure's walk swings the hips a long way from side to side; hold most of that back. */
+  const steady = () => {
+    if (!hips) return;
+    hips.bone.quaternion.slerp(hips.rest, 0.6);
+    hips.bone.position.x += (hips.x - hips.bone.position.x) * 0.7;
+  };
+  // A ring of light on the ground around the walker's feet, as a game marks the one you are
+  // playing. A fainter copy shows through buildings, so they can be found when out of sight.
+  const marker = new THREE.Group();
+  marker.visible = false;
+  scene.add(marker);
+  const ringShape = new THREE.RingGeometry(1.25, 1.55, 56).rotateX(-Math.PI / 2);
+  const ring = new THREE.Mesh(ringShape, new THREE.MeshBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6 }));
+  const ghost = new THREE.Mesh(ringShape, new THREE.MeshBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0.3, toneMapped: false, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+  ghost.renderOrder = 5;
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(1.25, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.22, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 }));
+  marker.add(pool, ring, ghost);
   // A soft light the walker carries, so they can be found at night.
   const halo = new THREE.PointLight(0xffc98a, 0, 26, 1.6);
   halo.position.y = 2.4;
@@ -316,9 +358,16 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
     return mesh;
   };
   const planned = ribbon(0xffffff, 1.5, 0.35);
-  const walkedLine = ribbon(0xff6a3d, 2.1, 0.45);
+  // The tail behind the walker: its colour comes from each point, bright at their heels.
+  const walkedLine = ribbon(0xffffff, 2.4, 0.45);
+  (walkedLine.material as THREE.MeshBasicMaterial).vertexColors = true;
+  (walkedLine.material as THREE.MeshBasicMaterial).opacity = 1;
   (planned.material as THREE.MeshBasicMaterial).opacity = 0.7;
-  const lay = (mesh: THREE.Mesh, path: LngLat[]) => {
+  /**
+   * Lay a ribbon along a path on the ground. With `fade`, it is a tail: full and bright at the
+   * far end of the path (the walker) and thinning away to nothing behind them.
+   */
+  const lay = (mesh: THREE.Mesh, path: LngLat[], fade = false) => {
     const { width, lift } = mesh.userData as { width: number; lift: number };
     if (path.length < 2) {
       mesh.visible = false;
@@ -326,20 +375,45 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
     }
     const points = path.map((p) => local(p, ground(p) + lift));
     const positions: number[] = [];
+    const colours: number[] = [];
     const index: number[] = [];
+    const hot = new THREE.Color(0xfff1c9);
+    const warm = new THREE.Color(0xff7a3d);
+    const tint = new THREE.Color();
     points.forEach((p, i) => {
       const a = points[Math.max(0, i - 1)];
       const b = points[Math.min(points.length - 1, i + 1)];
-      const side = new THREE.Vector3(b.z - a.z, 0, -(b.x - a.x)).normalize().multiplyScalar(width / 2);
+      // 0 at the tail's end, 1 at the walker.
+      const k = fade ? i / (points.length - 1) : 1;
+      const side = new THREE.Vector3(b.z - a.z, 0, -(b.x - a.x)).normalize().multiplyScalar((width / 2) * (fade ? 0.25 + 0.75 * k : 1));
       positions.push(p.x - side.x, p.y, p.z - side.z, p.x + side.x, p.y, p.z + side.z);
+      if (fade) {
+        tint.copy(warm).lerp(hot, k ** 3);
+        const alpha = k ** 1.6;
+        colours.push(tint.r, tint.g, tint.b, alpha, tint.r, tint.g, tint.b, alpha);
+      }
       if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
     });
     mesh.geometry.dispose();
     mesh.geometry = new THREE.BufferGeometry();
     mesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    if (fade) mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 4));
     mesh.geometry.setIndex(index);
     (mesh.material as THREE.Material).side = THREE.DoubleSide;
     mesh.visible = true;
+  };
+  /** The last stretch of a path: the part the tail is drawn along. */
+  const lastMetres = (path: LngLat[], metres: number) => {
+    let left = metres;
+    for (let i = path.length - 1; i > 0; i--) {
+      const step = Math.hypot((path[i][0] - path[i - 1][0]) * kx, (path[i][1] - path[i - 1][1]) * 111320);
+      if (step >= left) {
+        const f = left / step;
+        return [[path[i][0] + (path[i - 1][0] - path[i][0]) * f, path[i][1] + (path[i - 1][1] - path[i][1]) * f] as LngLat, ...path.slice(i)];
+      }
+      left -= step;
+    }
+    return path;
   };
   /** Add points along long straight stretches, so the ribbon follows the slope of the hill. */
   const dense = (path: LngLat[]) => {
@@ -407,6 +481,7 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
   let width = 0;
   let heightPx = 0;
   let walkerScale = 1.2;
+  let markerScale = 1;
   const frame = () => {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
@@ -446,8 +521,15 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
       calibrateAt = now + (calibrated ? 5000 : 1200);
       calibrate();
     }
-    mixer?.update(dt * 1.15);
-    if (walker.visible) walker.scale.setScalar(walkerScale);
+    mixer?.update(dt);
+    steady();
+    if (walker.visible) body.scale.setScalar(walkerScale);
+    marker.visible = walker.visible;
+    if (marker.visible) {
+      // The ring keeps a readable size on screen and breathes gently.
+      marker.position.copy(walker.position);
+      marker.scale.setScalar(markerScale * (1 + 0.06 * Math.sin(performance.now() / 260)));
+    }
     halo.intensity = night && walker.visible ? 45 : 0;
     const spin = now / 1000;
     for (const gem of pickups.values()) {
@@ -510,6 +592,7 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
   canvas.addEventListener('contextmenu', noMenu);
 
   light(options.sun);
+  character(options.character);
 
   const stage: Stage = {
     current: () => view,
@@ -527,7 +610,11 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
       // The figure is modelled facing north.
       walker.rotation.y = -heading * RAD;
       // Life size up close; larger from a distance, so they can still be found.
-      walkerScale = clamp(cameraDistance(view, height()) / 22, 1.4, 12);
+      // The figure stays close to life size, so it never looks like a giant in the street;
+      // the ring around it is what grows with distance.
+      const far = cameraDistance(view, height());
+      walkerScale = clamp(far / 70, 1, 2.6);
+      markerScale = clamp(far / 38, 1, 9);
     },
     ground,
     // Close enough to feel like being in the street, high enough to clear the street trees.
@@ -555,7 +642,7 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
       drawRoute(path);
     },
     trail(path) {
-      lay(walkedLine, dense(path));
+      lay(walkedLine, dense(lastMetres(path, 110)), true);
     },
   };
 
@@ -622,6 +709,7 @@ export function createEngine(host: HTMLElement, options: Options): CinemaApi {
       drawRoute(path);
     },
     light,
+    character,
     credits() {
       const parts = tiles.getAttributions().filter((a) => a.type === 'string').map((a) => String(a.value));
       return parts.join(' ');
