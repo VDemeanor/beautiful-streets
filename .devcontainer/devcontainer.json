@@ -4,7 +4,8 @@
   "name": "Beautiful Streets",
   "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
   "postCreateCommand": "npm ci && npm run build",
-  "postStartCommand": "(setsid nohup npm start > /tmp/beautiful-streets.log 2>&1 &) ; sleep 2",
+  // On every start: serve the app, and start the watcher that pulls and rebuilds new versions.
+  "postStartCommand": "(setsid nohup npm start > /tmp/beautiful-streets.log 2>&1 &) ; (setsid nohup bash scripts/auto-update.sh > /tmp/beautiful-streets-update.log 2>&1 &) ; sleep 2",
   "forwardPorts": [3000],
   "portsAttributes": {
     "3000": { "label": "Beautiful Streets", "onAutoForward": "notify" }
